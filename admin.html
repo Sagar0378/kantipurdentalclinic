@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kantipur Dental Center | Admin Deck</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --green: #2d7a4f;
+      --green-pale: #e8f5ee;
+      --off-white: #f8faf9;
+      --white: #ffffff;
+      --text: #1a2e24;
+      --gray-100: #e2ebe6;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--off-white);
+      color: var(--text);
+      padding: 40px 20px;
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    
+    /* Login Box Container */
+    .auth-box {
+      max-width: 400px; margin: 80px auto; background: var(--white);
+      padding: 40px 30px; border-radius: var(--radius); border: 1px solid var(--gray-100);
+      box-shadow: 0 10px 30px rgba(45, 122, 79, 0.05);
+    }
+    .auth-box h2 { color: var(--green); margin-bottom: 8px; font-size: 1.6rem; }
+    .auth-box p { color: #666; font-size: 0.9rem; margin-bottom: 24px; }
+    .form-group { margin-bottom: 16px; display: flex; flex-direction: column; }
+    .form-group label { font-size: 0.85rem; font-weight: 500; margin-bottom: 6px; color: #555; }
+    .form-group input {
+      padding: 12px; border: 1px solid var(--gray-100); border-radius: 8px;
+      font-family: inherit; font-size: 0.95rem; outline: none; transition: border 0.2s;
+    }
+    .form-group input:focus { border-color: var(--green); }
+    .btn-login {
+      width: 100%; background: var(--green); color: white; font-weight: bold;
+      border: none; padding: 14px; border-radius: 8px; cursor: pointer; font-family: inherit;
+      font-size: 1rem; margin-top: 10px; transition: background 0.2s;
+    }
+    .btn-login:hover { background: #235e3d; }
+
+    /* Dashboard Layout */
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 32px; padding-bottom: 20px; border-bottom: 1px solid var(--gray-100);
+    }
+    h1 { font-size: 1.6rem; color: var(--green); font-weight: 700; }
+    .btn-logout {
+      background: #e11d48; color: white; border: none; padding: 8px 16px;
+      border-radius: 50px; font-weight: bold; cursor: pointer; font-family: inherit; font-size: 0.85rem;
+    }
+    .btn-logout:hover { background: #be123c; }
+
+    /* Data Presentation Table */
+    .table-wrapper {
+      background: var(--white); border-radius: var(--radius);
+      border: 1px solid var(--gray-100); overflow-x: auto;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+    }
+    table { width: 100%; border-collapse: collapse; text-align: left; min-width: 700px; }
+    th, td { padding: 16px 20px; border-bottom: 1px solid var(--gray-100); }
+    th { background: #f0f4f2; color: var(--green); font-weight: 700; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafdfb; }
+    
+    .patient-name { font-weight: 700; color: var(--text); }
+    .phone-link { color: var(--green); text-decoration: none; font-weight: 500; }
+    .badge {
+      background: var(--green-pale); color: var(--green); padding: 4px 12px;
+      border-radius: 50px; font-size: 0.8rem; font-weight: 700; display: inline-block;
+    }
+    .notes-text { color: #555; font-size: 0.9rem; max-width: 250px; word-wrap: break-word; }
+    .empty-state { padding: 40px; text-align: center; color: #777; font-style: italic; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div id="authView" class="auth-box">
+      <h2>Admin Control Deck</h2>
+      <p>Please enter your credentials to access appointments.</p>
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="adminUser" placeholder="e.g., admin">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="adminPass" placeholder="••••••••">
+      </div>
+      <button class="btn-login" onclick="handleLogin()">Login</button>
+    </div>
+
+    <div id="dashboardView" style="display: none;">
+      <header>
+        <div>
+          <h1>Kantipur Dental Center</h1>
+          <p style="color: #666; font-size: 0.9rem; margin-top: 4px;">Live Appointment Management Matrix</p>
+        </div>
+        <button class="btn-logout" onclick="logout()">Logout</button>
+      </header>
+      
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Patient Name</th>
+              <th>Contact Phone</th>
+              <th>Service Required</th>
+              <th>Target Date</th>
+              <th>Patient Notes</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="appointmentsList">
+            </tbody>
+        </table>
+        <div id="emptyMessage" class="empty-state" style="display: none;">No appointments registered in the scheduler yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'http://localhost:5000/api';
+
+    async function handleLogin() {
+      const username = document.getElementById('adminUser').value;
+      const password = document.getElementById('adminPass').value;
+
+      try {
+        const res = await fetch(`${API_URL}/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+
+        const data = await res.json();
+        if (res.ok && data.token) {
+          localStorage.setItem('adminToken', data.token);
+          showDashboard();
+        } else {
+          alert(data.error || 'Access Denied. Incorrect credentials.');
+        }
+      } catch (err) {
+        alert('Could not establish connection to authentication server.');
+      }
+    }
+
+    function logout() {
+      localStorage.removeItem('adminToken');
+      document.getElementById('authView').style.display = 'block';
+      document.getElementById('dashboardView').style.display = 'none';
+      document.getElementById('adminPass').value = '';
+    }
+
+    async function showDashboard() {
+      document.getElementById('authView').style.display = 'none';
+      document.getElementById('dashboardView').style.display = 'block';
+
+      const token = localStorage.getItem('adminToken');
+      try {
+        const res = await fetch(`${API_URL}/appointments`, {
+          headers: { 'Authorization': token }
+        });
+        
+        if (!res.ok) {
+          logout();
+          return;
+        }
+
+        const appointments = await res.json();
+        const tbody = document.getElementById('appointmentsList');
+        const emptyMsg = document.getElementById('emptyMessage');
+        
+        tbody.innerHTML = '';
+        
+        if (appointments.length === 0) {
+          emptyMsg.style.display = 'block';
+          return;
+        } else {
+          emptyMsg.style.display = 'none';
+        }
+
+        appointments.forEach(appt => {
+          tbody.innerHTML += `
+            <tr>
+              <td><span class="patient-name">${escapeHTML(appt.name)}</span></td>
+              <td><a class="phone-link" href="tel:${appt.phone}">${escapeHTML(appt.phone)}</a></td>
+              <td>${escapeHTML(appt.service)}</td>
+              <td><strong>${escapeHTML(appt.date)}</strong></td>
+              <td><div class="notes-text">${escapeHTML(appt.message || '—')}</div></td>
+              <td><span class="badge">${escapeHTML(appt.status || 'Pending')}</span></td>
+            </tr>
+          `;
+        });
+      } catch (err) {
+        console.error('Error rendering dashboard content matrix:', err);
+      }
+    }
+
+    function escapeHTML(str) {
+      if (!str) return '';
+      return str.replace(/[&<>'"]/g, 
+        tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
+      );
+    }
+
+    if (localStorage.getItem('adminToken')) {
+      showDashboard();
+    }
+  </script>
+</body>
+</html>
