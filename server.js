@@ -1,10 +1,10 @@
-// server.js (Complete SQLite Version with Fixed Routing)
+// server.js (Complete better-sqlite3 Version with Fixed Routing)
 const express = require('express');
 const nodemailer = require('nodemailer');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const cors = require('cors');
-const sqlite3 = require('sqlite3').verbose();
+const Database = require('better-sqlite3');
 const path = require('path');
 require('dotenv').config();
 
@@ -16,18 +16,18 @@ const PORT = process.env.PORT || 5000;
 
 // 1. Establish SQLite Local File Database Connection
 const dbPath = path.join(__dirname, 'database.sqlite');
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('❌ Database connection error:', err.message);
-  } else {
-    console.log('🚀 SQLite File Database connected smoothly.');
-    initializeTables();
-  }
-});
+let db;
+try {
+  db = new Database(dbPath);
+  console.log('🚀 SQLite File Database connected smoothly.');
+  initializeTables();
+} catch (err) {
+  console.error('❌ Database connection error:', err.message);
+}
 
 // Create tables automatically if they don't exist yet
 function initializeTables() {
-  db.run(`CREATE TABLE IF NOT EXISTS appointments (
+  db.exec(`CREATE TABLE IF NOT EXISTS appointments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
@@ -38,21 +38,23 @@ function initializeTables() {
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
   )`);
 
-  db.run(`CREATE TABLE IF NOT EXISTS admins (
+  db.exec(`CREATE TABLE IF NOT EXISTS admins (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT UNIQUE NOT NULL,
     password TEXT NOT NULL
-  )`, () => {
-    // Seed default admin account after table instantiation succeeds
-    db.get(`SELECT * FROM admins WHERE username = 'admin'`, async (err, row) => {
-      if (!row) {
-        const hashedPassword = await bcrypt.hash('KantipurDental2026', 10);
-        db.run(`INSERT INTO admins (username, password) VALUES ('admin', ?)`, [hashedPassword], () => {
-          console.log('🔒 Default secure admin user initialized: [User: admin | Pass: KantipurDental2026]');
-        });
-      }
-    });
-  });
+  )`);
+
+  // Seed default admin account after table instantiation succeeds
+  const row = db.prepare(`SELECT * FROM admins WHERE username = 'admin'`).get();
+  if (!row) {
+    seedDefaultAdmin();
+  }
+}
+
+async function seedDefaultAdmin() {
+  const hashedPassword = await bcrypt.hash('KantipurDental2026', 10);
+  db.prepare(`INSERT INTO admins (username, password) VALUES ('admin', ?)`).run(hashedPassword);
+  console.log('🔒 Default secure admin user initialized: [User: admin | Pass: KantipurDental2026]');
 }
 
 // 2. Configure Nodemailer Email Transporter
@@ -75,13 +77,9 @@ app.post('/api/appointments', (req, res) => {
     return res.status(400).json({ error: 'Missing required fields' });
   }
 
-  const sql = `INSERT INTO appointments (name, phone, service, date, message) VALUES (?, ?, ?, ?, ?)`;
-  
-  db.run(sql, [name, phone, service, date, message], function (err) {
-    if (err) {
-      console.error(err.message);
-      return res.status(500).json({ error: 'Database failed to save booking.' });
-    }
+  try {
+    const sql = `INSERT INTO appointments (name, phone, service, date, message) VALUES (?, ?, ?, ?, ?)`;
+    const info = db.prepare(sql).run(name, phone, service, date, message);
 
     // Send Instant HTML Structured Email Alert
     const mailOptions = {
@@ -101,28 +99,35 @@ app.post('/api/appointments', (req, res) => {
       `
     };
 
-    transporter.sendMail(mailOptions, (error, info) => {
+    transporter.sendMail(mailOptions, (error, info2) => {
       if (error) console.error('📧 Email delivery issue:', error.message);
-      else console.log('📧 Notification alert dispatched:', info.response);
+      else console.log('📧 Notification alert dispatched:', info2.response);
     });
 
-    res.status(201).json({ success: true, appointmentId: this.lastID });
-  });
+    res.status(201).json({ success: true, appointmentId: info.lastInsertRowid });
+  } catch (err) {
+    console.error(err.message);
+    return res.status(500).json({ error: 'Database failed to save booking.' });
+  }
 });
 
 // Admin Authentication Entry Gate
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', async (req, res) => {
   const { username, password } = req.body;
 
-  db.get(`SELECT * FROM admins WHERE username = ?`, [username], async (err, admin) => {
-    if (err || !admin) return res.status(401).json({ error: 'Invalid username or password' });
+  try {
+    const admin = db.prepare(`SELECT * FROM admins WHERE username = ?`).get(username);
+    if (!admin) return res.status(401).json({ error: 'Invalid username or password' });
 
     const matchesReal = await bcrypt.compare(password, admin.password);
     if (!matchesReal) return res.status(401).json({ error: 'Invalid username or password' });
 
     const token = jwt.sign({ id: admin.id }, process.env.JWT_SECRET || 'FALLBACK_KEY', { expiresIn: '2h' });
     res.json({ success: true, token });
-  });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'Login failed due to a server error.' });
+  }
 });
 
 // Protected Fetch Endpoint to Retrieve Bookings Matrix
@@ -132,11 +137,9 @@ app.get('/api/appointments', (req, res) => {
 
   try {
     jwt.verify(token, process.env.JWT_SECRET || 'FALLBACK_KEY');
-    
-    db.all(`SELECT * FROM appointments ORDER BY createdAt DESC`, [], (err, rows) => {
-      if (err) return res.status(500).json({ error: 'Database fetch error' });
-      res.json(rows);
-    });
+
+    const rows = db.prepare(`SELECT * FROM appointments ORDER BY createdAt DESC`).all();
+    res.json(rows);
   } catch (e) {
     res.status(401).json({ error: 'Invalid or expired session token.' });
   }
